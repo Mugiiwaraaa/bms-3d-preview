@@ -18,21 +18,27 @@ nav a[aria-current=page]{border-color:var(--acc);color:var(--acc)}
 #scenes button[aria-pressed=true]{background:var(--acc);color:#0E0F12;border-color:var(--acc)}
 #scenes button.alarm[aria-pressed=true]{background:var(--alarm);border-color:var(--alarm);color:#fff}
 #scenes{margin-left:auto}
-#inputs{display:none;background:var(--bar);border-bottom:1px solid var(--edge);padding:8px 14px;gap:10px 18px;align-items:center;flex-wrap:wrap}
-#inputs.on{display:flex}
+#sim{display:none;background:var(--bar);border-bottom:1px solid var(--edge)}
+#sim.on{display:block}
+#sim summary{cursor:pointer;padding:7px 14px;color:var(--dim);font-size:13px;list-style:none}
+#sim summary::-webkit-details-marker{display:none}
+#inputs{display:flex;padding:0 14px 8px;gap:8px 16px;align-items:center;flex-wrap:wrap;max-height:28vh;overflow:auto}
 #inputs label{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;white-space:nowrap}
-#inputs input[type=range]{width:min(280px,46vw);accent-color:var(--acc)}
+#inputs input[type=range]{width:min(180px,36vw);accent-color:var(--acc)}
 #inputs b{color:var(--ink);font-variant-numeric:tabular-nums;min-width:3.4em}
+#inputs button.trig{font:inherit;font-size:13px;color:var(--ink);background:var(--btn);border:1px solid var(--edge);border-radius:999px;padding:5px 11px;min-height:32px;cursor:pointer}
+#inputs button.trig[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+#inputs button.trig.alarm[aria-pressed=true]{background:var(--alarm);border-color:var(--alarm);color:#fff}
 a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #stage{flex:1;position:relative;min-height:0}
 #stage svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-#load{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#1D2026ee;border:1px solid var(--edge);border-radius:10px;padding:12px 18px;color:var(--dim);font-size:14px;pointer-events:none}
+#load{position:absolute;right:12px;bottom:12px;background:#1D2026ee;border:1px solid var(--edge);border-radius:10px;padding:8px 12px;color:var(--dim);font-size:13px;pointer-events:none}
 #load b{color:var(--ink)}
 #toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#1D2026;border:1px solid var(--acc);border-radius:8px;padding:8px 14px;display:none;max-width:90%;text-align:center;font-size:14px}
 footer{background:var(--bar);border-top:1px solid var(--edge);padding:6px 14px;color:var(--dim);font-size:13px;display:flex;gap:6px 16px;flex-wrap:wrap}
 #rotate{display:none}
-@media (orientation:portrait) and (max-width:700px){#rotate{display:inline;color:var(--acc)}#hint,#note{display:none}header{padding:8px 10px;gap:8px}nav,#scenes{flex-wrap:wrap;overflow:visible}#scenes{margin-left:0;width:100%}#inputs{padding:8px 10px}#inputs input[type=range]{width:min(220px,58vw)}}
-@media (max-height:520px){header{flex-wrap:nowrap;padding:6px 10px;gap:10px;overflow-x:auto;scrollbar-width:none}h1{display:none}#scenes{margin-left:auto}nav a,#scenes button{font-size:13px;padding:5px 11px;min-height:32px}footer{padding:4px 10px;font-size:12px}#note{display:none}#inputs{padding:4px 10px}#inputs input[type=range]{width:min(200px,36vw)}}
+@media (orientation:portrait) and (max-width:700px){#rotate{display:inline;color:var(--acc)}#hint,#note{display:none}header{padding:8px 10px;gap:8px}nav,#scenes{flex-wrap:wrap;overflow:visible}#scenes{margin-left:0;width:100%}#inputs{padding:0 10px 8px}#inputs input[type=range]{width:min(160px,48vw)}}
+@media (max-height:520px){header{flex-wrap:nowrap;padding:6px 10px;gap:10px;overflow-x:auto;scrollbar-width:none}h1{display:none}#scenes{margin-left:auto}nav a,#scenes button{font-size:13px;padding:5px 11px;min-height:32px}footer{padding:4px 10px;font-size:12px}#note{display:none}#sim summary{padding:4px 10px}#inputs{padding:0 10px 4px;max-height:22vh}#inputs input[type=range]{width:min(140px,28vw)}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style>
 </head>
@@ -42,7 +48,10 @@ footer{background:var(--bar);border-top:1px solid var(--edge);padding:6px 14px;c
   <nav id="nav" aria-label="Graphics"></nav>
   <div id="scenes" role="group" aria-label="Scene"></div>
 </header>
-<div id="inputs" aria-label="Live inputs"></div>
+<details id="sim" open>
+  <summary>Simulate this graphic</summary>
+  <div id="inputs" aria-label="Live inputs"></div>
+</details>
 <main id="stage"><div id="load">Loading…</div><div id="toast" role="status"></div></main>
 <footer>
   <span id="note">Interactive preview of EcoStruxure Building Operation graphics (TGML) built from 3D renders, played with test values. It is not EBO itself.</span>
@@ -59,17 +68,76 @@ const GRAPHICS = [
   { id: 'jf-01', file: 'JF-01', label: 'Jet fan' },
 ]
 const SCENE_LABEL = { run: 'Running', stop: 'Stopped', alarm: 'Alarm', reverse: 'Reverse' }
-const INPUTS = {
-  'tank-01': [{ name: 'Tank.Level', label: 'Water level', min: 0, max: 100, step: 1, unit: '%' }],
-  'fahu-01': [
-    { name: 'Supply_fan.Speed', label: 'Supply fan', min: 0, max: 100, step: 1, unit: '%', also: ['Supply_airflow.Speed'] },
-    { name: 'Cooling_coil.Valve', label: 'CHW valve', min: 0, max: 100, step: 1, unit: '%' },
-  ],
-  'fcu-01': [
-    { name: 'Blower.Speed', label: 'Blower', min: 0, max: 100, step: 1, unit: '%', also: ['Airflow.Speed'] },
-    { name: 'Valve.Position', label: 'CHW valve', min: 0, max: 100, step: 1, unit: '%' },
-  ],
-  'jf-01': [{ name: 'Fan.Speed', label: 'Fan speed', min: 0, max: 100, step: 1, unit: '%', also: ['Plume.Speed'] }],
+const CONTROLS = {
+  'roof-plan': {
+    sliders: [],
+    triggers: [
+      { name: 'AHU_RF_01.Status', label: 'AHU alarm', on: 2, off: 1, alarm: true, also: ['List_AHU_RF_01.Status'] },
+      { name: 'HRAHU_RF_02.Status', label: 'HRAHU-02 alarm', on: 2, off: 1, alarm: true, also: ['List_HRAHU_RF_02.Status'] },
+      { name: 'HRAHU_RF_03.Status', label: 'FAHU alarm', on: 2, off: 1, alarm: true, also: ['List_HRAHU_RF_03.Status'] },
+      { name: 'CH_BN01_RF_03.Status', label: 'Chiller 3 maint', on: 3, off: 1, also: ['List_CH_BN01_RF_03.Status'] },
+      { name: 'Water_Tank_RF_01.Status', label: 'Tank alarm', on: 2, off: 1, alarm: true, also: ['List_Water_Tank_RF_01.Status'] },
+    ],
+  },
+  'fahu-01': {
+    sliders: [
+      { name: 'Supply_fan.Speed', label: 'Supply fan', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'Exhaust_fan.Speed', label: 'Exhaust fan', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'Heat_wheel.Speed', label: 'Heat wheel', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'Cooling_coil.Valve', label: 'CHW valve', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'OA_damper.Position', label: 'OA damper', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'RA_damper.Position', label: 'RA damper', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'Supply_filter.DP', label: 'Supply filter', min: 0, max: 400, step: 1, unit: 'Pa' },
+      { name: 'SA_Temp', label: 'Supply air', min: 8, max: 40, step: 0.1, unit: '°C' },
+    ],
+    triggers: [
+      { name: 'Supply_fan.Run', label: 'Supply fan run' },
+      { name: 'Exhaust_fan.Run', label: 'Exhaust fan run' },
+      { name: 'Heat_wheel.Run', label: 'Wheel run' },
+      { name: 'Supply_fan.Fault', label: 'Supply fan fault', alarm: true },
+      { name: 'Exhaust_fan.Fault', label: 'Exhaust fan fault', alarm: true },
+      { name: 'Heat_wheel.Fault', label: 'Wheel fault', alarm: true },
+      { name: 'Supply_filter.Dirty', label: 'Supply filter dirty', alarm: true },
+      { name: 'Return_filter.Dirty', label: 'Return filter dirty', alarm: true },
+    ],
+  },
+  'fcu-01': {
+    sliders: [
+      { name: 'Blower.Speed', label: 'Blower', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'Valve.Position', label: 'CHW valve', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'RA_Temp', label: 'Room', min: 16, max: 32, step: 0.1, unit: '°C' },
+      { name: 'SA_Temp', label: 'Supply air', min: 8, max: 30, step: 0.1, unit: '°C' },
+    ],
+    triggers: [
+      { name: 'Blower.Run', label: 'Blower run' },
+      { name: 'Blower.Fault', label: 'Blower fault', alarm: true },
+      { name: 'Filter.Dirty', label: 'Filter dirty', alarm: true },
+      { name: 'Condensate_Alarm', label: 'Condensate alarm', alarm: true },
+      { name: 'Occupied', label: 'Occupied' },
+    ],
+  },
+  'tank-01': {
+    sliders: [{ name: 'Tank.Level', label: 'Water level', min: 0, max: 100, step: 1, unit: '%' }],
+    triggers: [
+      { name: 'Pump_1.Run', label: 'Pump 1 run' },
+      { name: 'Pump_2.Run', label: 'Pump 2 run' },
+      { name: 'Pump_1.Fault', label: 'Pump 1 fault', alarm: true },
+      { name: 'Pump_2.Fault', label: 'Pump 2 fault', alarm: true },
+      { name: 'Inlet.Inlet_Open', label: 'Inlet open' },
+    ],
+  },
+  'jf-01': {
+    sliders: [
+      { name: 'Fan.Speed', label: 'Fan speed', min: 0, max: 100, step: 1, unit: '%' },
+      { name: 'CO_ppm', label: 'CO', min: 0, max: 300, step: 1, unit: 'ppm' },
+    ],
+    triggers: [
+      { name: 'Fan.Run', label: 'Fan run' },
+      { name: 'Fan.Direction', label: 'Reverse' },
+      { name: 'Fan.Fault', label: 'Fan fault', alarm: true },
+      { name: 'Isolator.Isolator_On', label: 'Isolator on' },
+    ],
+  },
 }
 const NS = 'http://www.w3.org/2000/svg'
 const TOUCH = matchMedia('(hover: none)')
@@ -114,25 +182,40 @@ function convert(b, v) {
   return out
 }
 
-// --- images: what is on screen loads first, the rest in the background, anything that appears loads at once ----
-const urls = new Map()  // src -> Promise<blob url>
-function blobOf(src) {
-  if (!urls.has(src)) urls.set(src, fetch(src).then((r) => { if (!r.ok) throw new Error(src); return r.blob() }).then((b) => URL.createObjectURL(b)))
-  return urls.get(src)
+// --- images: one request per PNG. Visible images first; hidden frames and other graphics wait. ----
+const loads = new Map()
+function loadSrc(src, priority) {
+  if (!loads.has(src)) loads.set(src, new Promise((resolve) => {
+    const img = new Image()
+    img.decoding = 'async'
+    if (priority) img.fetchPriority = priority
+    img.onload = img.onerror = () => resolve(src)
+    img.src = src
+  }))
+  return loads.get(src)
 }
-function need(el) {
-  const list = el.tagName === 'image' ? [el] : [...el.querySelectorAll('image')]
+function need(el, priority) {
+  let list = el.tagName === 'image' ? [el] : [...el.querySelectorAll('image')]
+  if (priority !== 'low') list = list.filter(shown)
   return Promise.all(list.map((im) => {
     if (im._ready) return im._ready
-    im._ready = blobOf(im.dataset.src).then((u) => { im.setAttribute('href', u) }).catch(() => {})
+    const src = im.dataset.src
+    im.setAttribute('href', src)
+    im._ready = loadSrc(src, priority || (shown(im) ? 'high' : 'low'))
     return im._ready
   }))
+}
+function prefetchMain(g) {
+  fetch('g/' + g.file + '.tgml').then((r) => r.text()).then((xml) => {
+    const src = (xml.match(/Src="(img\/[^"]+)"/) || [])[1]
+    if (src) loadSrc(src, 'low')
+  }).catch(() => {})
 }
 const shown = (el) => { for (let e = el; e && e.tagName !== 'svg'; e = e.parentNode) if (e.style.display === 'none') return false; return true }
 
 function setter(tag, el) {
   return (k, v) => {
-    if (k === 'Visibility') { el.style.display = v === 'Hidden' ? 'none' : ''; if (v !== 'Hidden') need(el) }
+    if (k === 'Visibility') { el.style.display = v === 'Hidden' ? 'none' : ''; if (v !== 'Hidden') need(el, 'high') }
     else if (k === 'Opacity') el.setAttribute('opacity', v)
     else if (k === 'Fill') { el.setAttribute('fill', paint(v)); el.setAttribute('fill-opacity', paintOpacity(v)) }
     else if (k === 'Stroke' && tag !== 'Text') { el.setAttribute('stroke', paint(v)); el.setAttribute('stroke-opacity', paintOpacity(v)) }
@@ -275,12 +358,12 @@ function toast(t) { const d = $('toast'); d.textContent = t; d.style.display = '
 
 function tick(now) {
   if (S) {
-    for (const s of S.sequences) {
+    if (S.imagesReady) for (const s of S.sequences) {
       const frames = [...s.el.children]
       if (s.running && frames.length && now - s.t > s.interval * 1000) {
         s.t = now; s.i = (s.i + 1) % frames.length
         frames.forEach((f, k) => { f.style.display = k === s.i ? '' : 'none' })
-        need(frames[(s.i + 1) % frames.length])
+        need(frames[(s.i + 1) % frames.length], 'low')
       }
     }
     if (S.started) for (const a of S.animations) {
@@ -310,20 +393,48 @@ function applyTankLevel(v) {
   setValue('Float_high.High_Level', high)
   setValue('Tank.Level_Alarm', low || high ? 1 : 0)
 }
-function applyInput(spec, v) {
-  if (spec.name === 'Tank.Level') applyTankLevel(v)
-  else {
-    setValue(spec.name, v)
-    for (const n of spec.also || []) setValue(n, v)
+function syncDerived() {
+  if (!S) return
+  const v = S.values
+  if (S.graphic === 'tank-01') {
+    if (v['Tank.Level'] != null) applyTankLevel(v['Tank.Level'])
+    setValue('Discharge.Run', (v['Pump_1.Run'] && !v['Pump_1.Fault']) || (v['Pump_2.Run'] && !v['Pump_2.Fault']) ? 1 : 0)
+  } else if (S.graphic === 'fahu-01') {
+    setValue('Supply_airflow.Run', v['Supply_fan.Run'] && !v['Supply_fan.Fault'] ? 1 : 0)
+    setValue('Exhaust_airflow.Run', v['Exhaust_fan.Run'] && !v['Exhaust_fan.Fault'] ? 1 : 0)
+    if (v['Supply_fan.Speed'] != null) setValue('Supply_airflow.Speed', v['Supply_fan.Speed'])
+    if (v['Exhaust_fan.Speed'] != null) setValue('Exhaust_airflow.Speed', v['Exhaust_fan.Speed'])
+    if (v['OA_Temp'] != null) setValue('Supply_airflow.OA_Temp', v['OA_Temp'])
+    if (v['SA_Temp'] != null) setValue('Supply_airflow.SA_Temp', v['SA_Temp'])
+    if (v['RA_Temp'] != null) setValue('Exhaust_airflow.RA_Temp', v['RA_Temp'])
+    if (v['EA_Temp'] != null) setValue('Exhaust_airflow.EA_Temp', v['EA_Temp'])
+    setValue('Unit_Fault', v['Supply_fan.Fault'] || v['Exhaust_fan.Fault'] || v['Heat_wheel.Fault'] || v['Supply_filter.Dirty'] || v['Return_filter.Dirty'] ? 1 : 0)
+  } else if (S.graphic === 'fcu-01') {
+    setValue('Airflow.Run', v['Blower.Run'] && !v['Blower.Fault'] ? 1 : 0)
+    if (v['Blower.Speed'] != null) setValue('Airflow.Speed', v['Blower.Speed'])
+  } else if (S.graphic === 'jf-01') {
+    const run = v['Fan.Run'] && !v['Fan.Fault'] ? 1 : 0
+    setValue('Streamers.Run', run)
+    setValue('Plume.Run', run)
+    if (v['Fan.Speed'] != null) setValue('Plume.Speed', v['Fan.Speed'])
+    if (v['Fan.Direction'] != null) { setValue('Streamers.Direction', v['Fan.Direction']); setValue('Plume.Direction', v['Fan.Direction']) }
+    setValue('Status', v['Fan.Fault'] ? 2 : run ? 1 : 0)
+    setValue('Mode', v['Fan.Fault'] ? 4 : run ? (v['Fan.Direction'] ? 3 : 2) : 1)
+    setValue('Isolator.Isolator_Off_Alarm', !v['Isolator.Isolator_On'] && (v['Fan.Run'] || v['Fan.Fault']) ? 1 : 0)
   }
+}
+function applySlider(spec, v) {
+  if (spec.name === 'Tank.Level') applyTankLevel(v)
+  else setValue(spec.name, v)
+  syncDerived()
   const out = $('inputs').querySelector('[data-for="' + spec.name + '"]')
   if (out) out.textContent = (spec.step < 1 ? Number(v).toFixed(1) : Math.round(v)) + ' ' + spec.unit
 }
 function drawInputs(g) {
   const box = $('inputs'); box.innerHTML = ''
-  const specs = INPUTS[g.id] || []
-  box.classList.toggle('on', specs.length > 0)
-  for (const spec of specs) {
+  const ctl = CONTROLS[g.id] || { sliders: [], triggers: [] }
+  $('sim').classList.toggle('on', ctl.sliders.length + ctl.triggers.length > 0)
+  for (const spec of ctl.sliders) {
     const lab = document.createElement('label')
     lab.append(spec.label)
     const inp = document.createElement('input')
@@ -331,14 +442,30 @@ function drawInputs(g) {
     inp.value = S.values[spec.name] ?? spec.min
     inp.setAttribute('aria-label', spec.label)
     const out = document.createElement('b'); out.dataset.for = spec.name
-    inp.oninput = () => applyInput(spec, +inp.value)
+    inp.oninput = () => applySlider(spec, +inp.value)
     lab.append(inp, out); box.appendChild(lab)
-    applyInput(spec, +inp.value)
+    out.textContent = (spec.step < 1 ? Number(inp.value).toFixed(1) : Math.round(inp.value)) + ' ' + spec.unit
+  }
+  for (const spec of ctl.triggers) {
+    const b = document.createElement('button')
+    b.type = 'button'; b.className = 'trig' + (spec.alarm ? ' alarm' : '')
+    const on = spec.on ?? 1, off = spec.off ?? 0
+    const pressed = Number(S.values[spec.name]) === Number(on)
+    b.textContent = spec.label
+    b.setAttribute('aria-pressed', pressed)
+    b.onclick = () => {
+      const next = b.getAttribute('aria-pressed') === 'true' ? off : on
+      setValue(spec.name, next)
+      for (const n of spec.also || []) setValue(n, next)
+      syncDerived()
+      b.setAttribute('aria-pressed', Number(next) === Number(on))
+    }
+    box.appendChild(b)
   }
 }
 function scene(name) {
   for (const [k, v] of Object.entries(S.scenes[name] || {})) setValue(k, v)
-  if (S.graphic === 'tank-01' && S.values['Tank.Level'] != null) applyTankLevel(S.values['Tank.Level'])
+  syncDerived()
   for (const b of $('scenes').children) b.setAttribute('aria-pressed', b.dataset.s === name)
   if (S.graphic) drawInputs(GRAPHICS.find((g) => g.id === S.graphic))
 }
@@ -366,7 +493,7 @@ async function show(g) {
   $('load').style.display = ''; $('load').textContent = 'Loading ' + g.label + '…'
   const [xml, scenes] = await Promise.all([fetch('g/' + g.file + '.tgml').then((r) => r.text()), fetch('g/' + g.file + '.scenes.json').then((r) => r.json()).catch(() => ({}))])
   if (my !== gen) return
-  S = { subs: [], sequences: [], animations: [], scenes, started: false, values: {}, graphic: g.id }
+  S = { subs: [], sequences: [], animations: [], scenes, started: false, imagesReady: false, values: {}, graphic: g.id }
   armed = null
   const root = new DOMParser().parseFromString(xml, 'application/xml').documentElement
   const s = svg('svg', { viewBox: `0 0 ${root.getAttribute('Width')} ${root.getAttribute('Height')}`, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': g.label + ' graphic' })
@@ -384,21 +511,25 @@ async function show(g) {
     b.onclick = () => scene(n); box.appendChild(b)
   }
   scene(scenes.run ? 'run' : Object.keys(scenes)[0])
-  if (g.id === 'tank-01') $('hint').textContent = TOUCH.matches ? 'Drag Water level to raise or lower the water. Tap a unit to lift it, tap again to open it.' : 'Drag Water level to raise or lower the water.'
-  // What is on screen first, with progress; the arrival animation starts once it is all here.
+  for (const seq of S.sequences) {
+    const frames = [...seq.el.children].filter((f) => f.tagName === 'image' || f.querySelector('image'))
+    frames.forEach((f, k) => { f.style.display = k === seq.i ? '' : 'none' })
+  }
+  $('hint').textContent = (TOUCH.matches ? 'Tap a unit to lift it, tap again to open. ' : '') + 'Use Simulate to change levels, speeds and alarms. Scene buttons reset those values.'
+  // Only the pictures on screen load first. Animation frames wait, otherwise they stall the main render.
   const all = [...s.querySelectorAll('image')]
   const first = all.filter(shown)
-  let done = 0
-  const show_ = () => { $('load').innerHTML = `Loading <b>${g.label}</b>: ${done} of ${first.length} images` }
-  show_()
-  await Promise.all(first.map((im) => need(im).then(() => { done++; if (my === gen) show_() })))
-  if (my !== gen) return
-  $('load').style.display = 'none'
   S.started = true
-  // Then everything else, a few at a time, in the background.
+  $('load').style.display = 'none'
+  await Promise.all(first.map((im) => need(im, 'high')))
+  if (my !== gen) return
+  S.imagesReady = true
   const rest = all.filter((im) => !im._ready)
-  const worker = async () => { while (rest.length && my === gen) await need(rest.shift()) }
-  await Promise.all([worker(), worker(), worker()])
+  const worker = async () => { while (rest.length && my === gen) await need(rest.shift(), 'low') }
+  Promise.all([worker(), worker()]).then(() => {
+    if (my !== gen) return
+    for (const other of GRAPHICS) if (other.id !== g.id) prefetchMain(other)
+  })
 }
 
 $('nav').innerHTML = GRAPHICS.map((g) => `<a href="#${g.id}">${g.label}</a>`).join('')
