@@ -1,0 +1,53 @@
+{
+ "run": {
+  "Blower.Run": 1,
+  "Blower.Speed": 66,
+  "Blower.Fault": 0,
+  "Filter.Dirty": 0,
+  "Valve.Position": 48,
+  "CHWS_Temp": 6.8,
+  "CHWR_Temp": 12.1,
+  "RA_Temp": 23.6,
+  "Room_SP": 23,
+  "SA_Temp": 13.9,
+  "Condensate_Alarm": 0,
+  "Mode": "Cool",
+  "Occupied": 1,
+  "Airflow.Run": 1,
+  "Airflow.Speed": 66
+ },
+ "stop": {
+  "Blower.Run": 0,
+  "Blower.Speed": 0,
+  "Blower.Fault": 0,
+  "Filter.Dirty": 0,
+  "Valve.Position": 0,
+  "CHWS_Temp": 6.8,
+  "CHWR_Temp": 12.1,
+  "RA_Temp": 23.6,
+  "Room_SP": 23,
+  "SA_Temp": 24.5,
+  "Condensate_Alarm": 0,
+  "Mode": "Off",
+  "Occupied": 0,
+  "Airflow.Run": 0,
+  "Airflow.Speed": 66
+ },
+ "alarm": {
+  "Blower.Run": 0,
+  "Blower.Speed": 66,
+  "Blower.Fault": 1,
+  "Filter.Dirty": 1,
+  "Valve.Position": 48,
+  "CHWS_Temp": 6.8,
+  "CHWR_Temp": 12.1,
+  "RA_Temp": 23.6,
+  "Room_SP": 23,
+  "SA_Temp": 13.9,
+  "Condensate_Alarm": 1,
+  "Mode": "Cool",
+  "Occupied": 1,
+  "Airflow.Run": 0,
+  "Airflow.Speed": 66
+ }
+}

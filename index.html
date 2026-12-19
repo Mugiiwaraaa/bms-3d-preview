@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BMS 3D graphics preview</title>
+<meta name="claude:search" content="An interactive preview of five building management graphics made from 3D renders: a roof plan, a fresh air handling unit, a fan coil unit, a water tank with transfer pumps and a car park jet fan. Tap or hover equipment to lift it and open its graphic, and switch between running, stopped and alarm scenes to see fans turn, stop and glow red. Dark control-room look, like a BMS operator screen.">
+<style>
+:root{color-scheme:dark;--bg:#0E0F12;--bar:#16181C;--ink:#E9EDF2;--dim:#8A93A2;--edge:#2C313A;--btn:#22262D;--acc:#7DD3FC;--alarm:#E5484D}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;height:100dvh}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{background:var(--bar);border-bottom:1px solid var(--edge);padding:10px 14px 8px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+h1{font-size:17px;margin:0;font-weight:700;white-space:nowrap}
+nav,#scenes{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+nav a,#scenes button{flex:none;font:inherit;font-size:14px;color:var(--ink);background:var(--btn);border:1px solid var(--edge);border-radius:999px;padding:7px 14px;min-height:36px;text-decoration:none;cursor:pointer}
+nav a[aria-current=page]{border-color:var(--acc);color:var(--acc)}
+#scenes button[aria-pressed=true]{background:var(--acc);color:#0E0F12;border-color:var(--acc)}
+#scenes button.alarm[aria-pressed=true]{background:var(--alarm);border-color:var(--alarm);color:#fff}
+#scenes{margin-left:auto}
+a:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#stage{flex:1;position:relative;min-height:0}
+#stage svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#load{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#1D2026ee;border:1px solid var(--edge);border-radius:10px;padding:12px 18px;color:var(--dim);font-size:14px;pointer-events:none}
+#load b{color:var(--ink)}
+#toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#1D2026;border:1px solid var(--acc);border-radius:8px;padding:8px 14px;display:none;max-width:90%;text-align:center;font-size:14px}
+footer{background:var(--bar);border-top:1px solid var(--edge);padding:6px 14px;color:var(--dim);font-size:13px;display:flex;gap:6px 16px;flex-wrap:wrap}
+#rotate{display:none}
+@media (orientation:portrait) and (max-width:700px){#rotate{display:inline;color:var(--acc)}#hint,#note{display:none}header{padding:8px 10px;gap:8px}nav,#scenes{flex-wrap:wrap;overflow:visible}#scenes{margin-left:0;width:100%}}
+@media (max-height:520px){header{flex-wrap:nowrap;padding:6px 10px;gap:10px;overflow-x:auto;scrollbar-width:none}h1{display:none}#scenes{margin-left:auto}nav a,#scenes button{font-size:13px;padding:5px 11px;min-height:32px}footer{padding:4px 10px;font-size:12px}#note{display:none}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <h1>BMS 3D graphics</h1>
+  <nav id="nav" aria-label="Graphics"></nav>
+  <div id="scenes" role="group" aria-label="Scene"></div>
+</header>
+<main id="stage"><div id="load">Loading…</div><div id="toast" role="status"></div></main>
+<footer>
+  <span id="note">Interactive preview of EcoStruxure Building Operation graphics (TGML) built from 3D renders, played with test values. It is not EBO itself.</span>
+  <span id="hint">Hover a unit to lift it, click to open its graphic.</span>
+  <span id="rotate">Turn your phone sideways for a bigger view.</span>
+</footer>
+<script>
+{
+const GRAPHICS = [
+  { id: 'roof-plan', file: 'ROOF-PLAN', label: 'Roof plan' },
+  { id: 'fahu-01', file: 'FAHU-01', label: 'FAHU' },
+  { id: 'fcu-01', file: 'FCU-01', label: 'FCU' },
+  { id: 'tank-01', file: 'TANK-01', label: 'Water tank' },
+  { id: 'jf-01', file: 'JF-01', label: 'Jet fan' },
+]
+const SCENE_LABEL = { run: 'Running', stop: 'Stopped', alarm: 'Alarm', reverse: 'Reverse' }
+const NS = 'http://www.w3.org/2000/svg'
+const TOUCH = matchMedia('(hover: none)')
+const $ = (i) => document.getElementById(i)
+const setHint = () => { $('hint').textContent = TOUCH.matches ? 'Tap a unit to lift it, tap it again to open its graphic.' : 'Hover a unit to lift it, click to open its graphic.' }
+setHint(); TOUCH.addEventListener('change', setHint)
+
+// Per-graphic state, rebuilt on every page change.
+let S = null
+let gen = 0
+
+const svg = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e }
+const paint = (c) => (!c || c === 'None') ? 'none' : (c.length === 9 ? '#' + c.slice(3) : c)
+const paintOpacity = (c) => (c && c.length === 9) ? parseInt(c.slice(1, 3), 16) / 255 : 1
+const GEOM = { Left: 'x', Top: 'y', Width: 'width', Height: 'height', X1: 'x1', Y1: 'y1', X2: 'x2', Y2: 'y2' }
+const UNIT = { Temp: ' °C', RH: ' %', DP: ' Pa', Speed: ' %', Position: ' %', Valve: ' %', SP: ' °C', Level: ' %', Volume: ' m³', Pressure: ' bar', ppm: ' ppm', Hours: ' h' }
+const unitOf = (n) => { for (const k in UNIT) if (n.endsWith(k) || n.includes('_' + k)) return UNIT[k]; return '' }
+function present(name, v) {
+  if (typeof v === 'string') return v
+  const u = unitOf(name.split('.').pop())
+  return ([' °C', ' bar', ' m³'].includes(u) ? Number(v).toFixed(1) : Math.round(v)) + u
+}
+function convert(b, v) {
+  let out
+  for (const r of b.children) {
+    const a = (k) => r.getAttribute(k)
+    if (r.tagName === 'ConvertValue') {
+      const n = Number(v)
+      const ok = [['SignalEqualTo', (x) => String(v) === x || n === Number(x)], ['SignalMoreThan', (x) => n > +x],
+        ['SignalMoreOrEqualTo', (x) => n >= +x], ['SignalLessThan', (x) => n < +x], ['SignalLessOrEqualTo', (x) => n <= +x]]
+        .every(([k, f]) => a(k) === null || f(a(k)))
+      if (ok) out = a('AttributeValue')
+    } else if (r.tagName === 'ConvertText') {
+      if (String(v) === a('SignalEqualTo')) out = a('AttributeValue')
+    } else if (r.tagName === 'ConvertRange') {
+      const s0 = +a('SignalMinValue'), s1 = +a('SignalMaxValue'), a0 = +a('AttributeMinValue'), a1 = +a('AttributeMaxValue')
+      const t = Math.min(1, Math.max(0, (Number(v) - s0) / (s1 - s0)))
+      out = String(a0 + (a1 - a0) * t)
+    }
+  }
+  if (!b.querySelector('ConvertValue,ConvertText,ConvertRange')) out = b.getAttribute('Format') === 'Presentation' ? present(b._full, v) : String(v)
+  return out
+}
+
+// --- images: what is on screen loads first, the rest in the background, anything that appears loads at once ----
+const urls = new Map()  // src -> Promise<blob url>
+function blobOf(src) {
+  if (!urls.has(src)) urls.set(src, fetch(src).then((r) => { if (!r.ok) throw new Error(src); return r.blob() }).then((b) => URL.createObjectURL(b)))
+  return urls.get(src)
+}
+function need(el) {
+  const list = el.tagName === 'image' ? [el] : [...el.querySelectorAll('image')]
+  return Promise.all(list.map((im) => {
+    if (im._ready) return im._ready
+    im._ready = blobOf(im.dataset.src).then((u) => { im.setAttribute('href', u) }).catch(() => {})
+    return im._ready
+  }))
+}
+const shown = (el) => { for (let e = el; e && e.tagName !== 'svg'; e = e.parentNode) if (e.style.display === 'none') return false; return true }
+
+function setter(tag, el) {
+  return (k, v) => {
+    if (k === 'Visibility') { el.style.display = v === 'Hidden' ? 'none' : ''; if (v !== 'Hidden') need(el) }
+    else if (k === 'Opacity') el.setAttribute('opacity', v)
+    else if (k === 'Fill') { el.setAttribute('fill', paint(v)); el.setAttribute('fill-opacity', paintOpacity(v)) }
+    else if (k === 'Stroke' && tag !== 'Text') { el.setAttribute('stroke', paint(v)); el.setAttribute('stroke-opacity', paintOpacity(v)) }
+    else if (k === 'Content' && tag === 'Text') el.textContent = v
+    else if (GEOM[k] && tag !== 'Component') el.setAttribute(GEOM[k], v)
+  }
+}
+
+// --- the TGML DOM a Script sees: only the documented methods ---
+function dom(node) {
+  if (!node) return null
+  return {
+    getChild: (n) => dom([...node.children].find((c) => c.getAttribute('Name') === n) || null),
+    getChildRecursive: (n) => dom([...node.querySelectorAll('*')].find((c) => c.getAttribute('Name') === n) || null),
+    getAttribute: (k) => node.getAttribute(k),
+    setAttribute: (k, v) => { node.setAttribute(k, v); if (node._set) node._set(k, v) },
+    getTagName: () => node.tagName,
+    getParentNode: () => dom(node.parentElement),
+    getOwnerDocument: () => ({ getDocumentElement: () => dom(node.ownerDocument.documentElement) }),
+  }
+}
+function script(c, owner, el) {
+  const handlers = [...c.attributes].filter((a) => a.name.startsWith('On'))
+  let fns
+  try { fns = new Function(c.textContent + '\nreturn {' + handlers.map((h) => `${h.value}: typeof ${h.value} === "function" ? ${h.value} : null`).join(',') + '}')() }
+  catch (e) { return }
+  const EV = { OnMouseOver: 'mouseover', OnMouseOut: 'mouseout', OnMouseClick: 'click', OnMouseDown: 'mousedown', OnMouseUp: 'mouseup' }
+  if (handlers.some((h) => h.name === 'OnMouseOver')) el._hover = true
+  for (const h of handlers) {
+    if (!EV[h.name]) continue
+    el.addEventListener(EV[h.name], (e) => {
+      if (e.type === 'mouseout' && el.contains(e.relatedTarget)) return
+      if (e.type === 'mouseover' && el.contains(e.relatedTarget)) return
+      const evt = { getCurrentTarget: () => dom(owner), getTarget: () => dom(e.target._xml || owner), preventDefault: () => e.preventDefault(),
+        stopPropagation: () => e.stopPropagation(), getClientX: () => e.offsetX, getClientY: () => e.offsetY }
+      try { fns[h.value](evt) } catch (err) {}
+    })
+  }
+}
+
+function build(node, parent, prefix) {
+  for (const c of node.children) {
+    const tag = c.tagName, A = (k, d) => c.getAttribute(k) ?? d
+    let el = null
+    if (tag === 'Layer' || tag === 'Group') el = svg('g')
+    else if (tag === 'Component') {
+      const sx = A('Width') / A('ContentWidth'), sy = A('Height') / A('ContentHeight')
+      el = svg('g', { transform: `translate(${A('Left', 0)},${A('Top', 0)}) scale(${sx},${sy})` })
+    } else if (tag === 'Rectangle') el = svg('rect', { x: A('Left', 0), y: A('Top', 0), width: A('Width'), height: A('Height'), rx: A('RadiusX', 0), ry: A('RadiusY', 0) })
+    else if (tag === 'Line') el = svg('line', { x1: A('X1'), y1: A('Y1'), x2: A('X2'), y2: A('Y2') })
+    else if (tag === 'Polygon') el = svg('polygon', { points: A('Points') })
+    else if (tag === 'Polyline') el = svg('polyline', { points: A('Points') })
+    else if (tag === 'TargetArea') { el = svg('rect', { x: A('Left', 0), y: A('Top', 0), width: A('Width'), height: A('Height'), fill: '#000', 'fill-opacity': 0 }); el.style.pointerEvents = 'all' }
+    else if (tag === 'Image') { el = svg('image', { x: A('Left', 0), y: A('Top', 0), width: A('Width'), height: A('Height'), preserveAspectRatio: 'none' }); el.dataset.src = A('Src') }
+    else if (tag === 'Text') {
+      const al = A('HorizontalAlign', 'Left')
+      el = svg('text', { x: A('Left', 0), y: A('Top', 0), 'font-family': A('FontFamily', 'Segoe UI') + ', system-ui, sans-serif', 'font-size': A('FontSize', 12),
+        'font-weight': A('FontWeight', 'Normal') === 'Bold' ? 700 : 400, 'dominant-baseline': 'hanging',
+        'text-anchor': al === 'Right' ? 'end' : al === 'Center' ? 'middle' : 'start' })
+      el.textContent = [...c.childNodes].filter((n) => n.nodeType === 3 || n.nodeType === 4).map((n) => n.nodeValue).join('').trim()
+    }
+    if (!el) continue
+    el._xml = c
+    const set = setter(tag, el)
+    c._set = set
+    if (!['Image', 'Layer', 'Group', 'Component', 'TargetArea'].includes(tag)) {
+      set('Fill', A('Fill', tag === 'Text' ? '#000000' : 'None'))
+      if (tag !== 'Text') { el.setAttribute('stroke', paint(A('Stroke', '#000000'))); el.setAttribute('stroke-opacity', paintOpacity(A('Stroke', '#000000'))); el.setAttribute('stroke-width', A('StrokeWidth', 0)) }
+    }
+    if (tag === 'Polyline' || tag === 'Line') el.setAttribute('fill', 'none')
+    if (A('Opacity')) set('Opacity', A('Opacity'))
+    if (A('Visibility') === 'Hidden') el.style.display = 'none'
+    parent.appendChild(el)
+    const tr = [...c.children].find((k) => k.tagName === 'Translate'), sc = [...c.children].find((k) => k.tagName === 'Scale')
+    if ((tr || sc) && tag !== 'Component') {
+      const ctr = ((sc && sc.getAttribute('Center')) || '0.5,0.5').split(',').map(Number)
+      el._tf = { tx: +(tr?.getAttribute('X') || 0), ty: +(tr?.getAttribute('Y') || 0), sx: +(sc?.getAttribute('ScaleX') ?? 1), sy: +(sc?.getAttribute('ScaleY') ?? 1), cx: ctr[0], cy: ctr[1] }
+      applyTf(el)
+    }
+    const childPrefix = tag === 'Component' && A('Name') ? (prefix ? prefix + '.' : '') + A('Name') : prefix
+    wire(c, set, el, childPrefix)
+    if (tag === 'Layer' || tag === 'Group' || tag === 'Component') build(c, el, childPrefix)
+  }
+}
+function applyTf(el) {
+  const t = el._tf
+  let px = 0, py = 0
+  if (t.sx !== 1 || t.sy !== 1) {
+    if (!el._box) { const x = +el.getAttribute('x'), y = +el.getAttribute('y'), w = +el.getAttribute('width'), h = +el.getAttribute('height'); if (w) el._box = { x, y, width: w, height: h } }
+    let b = el._box
+    if (!b) { try { b = el.getBBox() } catch (e) {} }
+    if (b) { px = b.x + b.width * t.cx; py = b.y + b.height * t.cy }
+  }
+  el.setAttribute('transform', `translate(${t.tx},${t.ty}) translate(${px},${py}) scale(${t.sx},${t.sy}) translate(${-px},${-py})`)
+}
+function animate(c, apply, prefix) {
+  const A = (k) => c.getAttribute(k)
+  const num = (v) => (isNaN(+v) ? v : +v)
+  const rep = A('Repeat') || 'Forever'
+  const an = { apply, from: num(A('From')), to: num(A('To')), dur: +A('Duration'), reverse: A('AutoReverse') === 'True',
+    discrete: A('CalcMode') !== 'Linear' || typeof num(A('From')) === 'string', repeat: rep === 'Forever' ? Infinity : +rep,
+    freeze: A('Freeze') === 'True', running: A('Animation') !== 'Stop', t0: null, rest: null, done: false }
+  S.animations.push(an)
+  wire(c, (k, v) => { if (k === 'Animation') { const r = v === 'Start'; if (r && !an.running) { an.t0 = performance.now(); an.done = false } if (!r && an.rest !== null) an.apply(an.rest); an.running = r } }, null, prefix)
+  return an
+}
+function wire(node, set, el, prefix) {
+  for (const c of node.children) {
+    const full = (n) => (prefix ? prefix + '.' : '') + n
+    if (c.tagName === 'Bind') {
+      c._full = full(c.getAttribute('Name'))
+      S.subs.push({ name: c._full, apply: (v) => { const r = convert(c, v); if (r !== undefined) set(c.getAttribute('Attribute'), r) } })
+    } else if (c.tagName === 'Sequence') {
+      const seq = { interval: +c.getAttribute('Interval'), running: c.getAttribute('Animation') !== 'Stop', i: 0, t: 0, el }
+      S.sequences.push(seq)
+      wire(c, (k, v) => { if (k === 'Animation') seq.running = v === 'Start'; if (k === 'Interval') seq.interval = +v }, null, prefix)
+    } else if (c.tagName === 'Animate') {
+      const attr = c.getAttribute('Attribute')
+      const an = animate(c, (v) => set(attr, String(v)), prefix)
+      if (attr === 'Opacity') an.rest = el.getAttribute('opacity') ?? 1
+    } else if ((c.tagName === 'Translate' || c.tagName === 'Scale') && el && el._tf) {
+      const map = { X: 'tx', Y: 'ty', ScaleX: 'sx', ScaleY: 'sy' }
+      for (const a of c.children) if (a.tagName === 'Animate') animate(a, (v) => { el._tf[map[a.getAttribute('Attribute')]] = +v; applyTf(el) }, prefix)
+    } else if (c.tagName === 'Script') {
+      script(c, node, el)
+    } else if (c.tagName === 'Link') {
+      el.style.cursor = 'pointer'
+      el.addEventListener('click', (e) => {
+        e.stopPropagation()
+        // As in EBO: a connected link swaps the view to its graphic at once.
+        const t = (c.getAttribute('Description') || '').match(/connect to ([A-Z0-9][A-Z0-9-]*)/)
+        const g = t && GRAPHICS.find((x) => x.file === t[1])
+        if (g) location.hash = g.id
+        else toast('In a real system this opens the unit’s own graphic. This preview has graphics for the units marked with a close-up link only.')
+      })
+    }
+  }
+}
+function toast(t) { const d = $('toast'); d.textContent = t; d.style.display = 'block'; clearTimeout(d._t); d._t = setTimeout(() => (d.style.display = 'none'), 3200) }
+
+function tick(now) {
+  if (S) {
+    for (const s of S.sequences) {
+      const frames = [...s.el.children]
+      if (s.running && frames.length && now - s.t > s.interval * 1000) {
+        s.t = now; s.i = (s.i + 1) % frames.length
+        frames.forEach((f, k) => { f.style.display = k === s.i ? '' : 'none' })
+        need(frames[(s.i + 1) % frames.length])
+      }
+    }
+    if (S.started) for (const a of S.animations) {
+      if (!a.running || a.done) continue
+      if (a.t0 === null) a.t0 = now
+      const cycle = a.reverse ? 2 : 1
+      const t = ((now - a.t0) / 1000) / a.dur
+      if (t >= a.repeat * cycle) { a.done = true; a.apply(a.freeze ? (a.reverse ? a.from : a.to) : (a.rest ?? a.from)); continue }
+      let f = t % 1
+      if (a.reverse && Math.floor(t) % 2) f = 1 - f
+      a.apply(a.discrete ? (f < 0.5 ? a.from : a.to) : a.from + (a.to - a.from) * f)
+    }
+  }
+  requestAnimationFrame(tick)
+}
+function setValue(name, v) { for (const s of S.subs) if (s.name === name) s.apply(v) }
+function scene(name) {
+  for (const [k, v] of Object.entries(S.scenes[name] || {})) setValue(k, v)
+  for (const b of $('scenes').children) b.setAttribute('aria-pressed', b.dataset.s === name)
+}
+
+// --- touch: the first tap on a unit does what hover does, the second tap opens it ---
+let armed = null, swallow = false
+function hoverOf(t) { for (let e = t; e && e.tagName !== 'svg'; e = e.parentNode) if (e._hover) return e; return null }
+function fire(el, type) { el.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: null })) }
+function touchStart(e) {
+  if (e.pointerType !== 'touch') return
+  const h = hoverOf(e.target)
+  swallow = false
+  if (h && h !== armed) {
+    if (armed) fire(armed, 'mouseout')
+    armed = h; fire(h, 'mouseover'); swallow = true
+  } else if (!h && armed) { fire(armed, 'mouseout'); armed = null }
+}
+function guard(e) { if (swallow) { e.stopPropagation(); e.preventDefault(); if (e.type === 'click') swallow = false } }
+
+async function show(g) {
+  const my = ++gen
+  document.title = g.label + ' · BMS 3D graphics preview'
+  for (const a of $('nav').children) { if (a.hash === '#' + g.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') }
+  $('load').style.display = ''; $('load').textContent = 'Loading ' + g.label + '…'
+  const [xml, scenes] = await Promise.all([fetch('g/' + g.file + '.tgml').then((r) => r.text()), fetch('g/' + g.file + '.scenes.json').then((r) => r.json()).catch(() => ({}))])
+  if (my !== gen) return
+  S = { subs: [], sequences: [], animations: [], scenes, started: false }
+  armed = null
+  const root = new DOMParser().parseFromString(xml, 'application/xml').documentElement
+  const s = svg('svg', { viewBox: `0 0 ${root.getAttribute('Width')} ${root.getAttribute('Height')}`, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': g.label + ' graphic' })
+  s.style.background = root.getAttribute('Background')
+  s.addEventListener('pointerdown', touchStart, true)
+  s.addEventListener('mousedown', guard, true)
+  s.addEventListener('click', guard, true)
+  build(root, s, '')
+  const old = $('stage').querySelector('svg'); if (old) old.remove()
+  $('stage').prepend(s)
+  const box = $('scenes'); box.innerHTML = ''
+  for (const n of Object.keys(scenes)) {
+    const b = document.createElement('button'); b.dataset.s = n; b.textContent = SCENE_LABEL[n] || n
+    if (n === 'alarm') b.className = 'alarm'
+    b.onclick = () => scene(n); box.appendChild(b)
+  }
+  scene(scenes.run ? 'run' : Object.keys(scenes)[0])
+  // What is on screen first, with progress; the arrival animation starts once it is all here.
+  const all = [...s.querySelectorAll('image')]
+  const first = all.filter(shown)
+  let done = 0
+  const show_ = () => { $('load').innerHTML = `Loading <b>${g.label}</b>: ${done} of ${first.length} images` }
+  show_()
+  await Promise.all(first.map((im) => need(im).then(() => { done++; if (my === gen) show_() })))
+  if (my !== gen) return
+  $('load').style.display = 'none'
+  S.started = true
+  // Then everything else, a few at a time, in the background.
+  const rest = all.filter((im) => !im._ready)
+  const worker = async () => { while (rest.length && my === gen) await need(rest.shift()) }
+  await Promise.all([worker(), worker(), worker()])
+}
+
+$('nav').innerHTML = GRAPHICS.map((g) => `<a href="#${g.id}">${g.label}</a>`).join('')
+const route = () => show(GRAPHICS.find((g) => '#' + g.id === location.hash) || GRAPHICS[0])
+addEventListener('hashchange', route)
+route()
+requestAnimationFrame(tick)
+}
+</script>
+</body>
+</html>
