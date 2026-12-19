@@ -18,7 +18,12 @@ nav a[aria-current=page]{border-color:var(--acc);color:var(--acc)}
 #scenes button[aria-pressed=true]{background:var(--acc);color:#0E0F12;border-color:var(--acc)}
 #scenes button.alarm[aria-pressed=true]{background:var(--alarm);border-color:var(--alarm);color:#fff}
 #scenes{margin-left:auto}
-a:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#inputs{display:none;background:var(--bar);border-bottom:1px solid var(--edge);padding:8px 14px;gap:10px 18px;align-items:center;flex-wrap:wrap}
+#inputs.on{display:flex}
+#inputs label{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;white-space:nowrap}
+#inputs input[type=range]{width:min(280px,46vw);accent-color:var(--acc)}
+#inputs b{color:var(--ink);font-variant-numeric:tabular-nums;min-width:3.4em}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #stage{flex:1;position:relative;min-height:0}
 #stage svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #load{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#1D2026ee;border:1px solid var(--edge);border-radius:10px;padding:12px 18px;color:var(--dim);font-size:14px;pointer-events:none}
@@ -26,8 +31,8 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset
 #toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#1D2026;border:1px solid var(--acc);border-radius:8px;padding:8px 14px;display:none;max-width:90%;text-align:center;font-size:14px}
 footer{background:var(--bar);border-top:1px solid var(--edge);padding:6px 14px;color:var(--dim);font-size:13px;display:flex;gap:6px 16px;flex-wrap:wrap}
 #rotate{display:none}
-@media (orientation:portrait) and (max-width:700px){#rotate{display:inline;color:var(--acc)}#hint,#note{display:none}header{padding:8px 10px;gap:8px}nav,#scenes{flex-wrap:wrap;overflow:visible}#scenes{margin-left:0;width:100%}}
-@media (max-height:520px){header{flex-wrap:nowrap;padding:6px 10px;gap:10px;overflow-x:auto;scrollbar-width:none}h1{display:none}#scenes{margin-left:auto}nav a,#scenes button{font-size:13px;padding:5px 11px;min-height:32px}footer{padding:4px 10px;font-size:12px}#note{display:none}}
+@media (orientation:portrait) and (max-width:700px){#rotate{display:inline;color:var(--acc)}#hint,#note{display:none}header{padding:8px 10px;gap:8px}nav,#scenes{flex-wrap:wrap;overflow:visible}#scenes{margin-left:0;width:100%}#inputs{padding:8px 10px}#inputs input[type=range]{width:min(220px,58vw)}}
+@media (max-height:520px){header{flex-wrap:nowrap;padding:6px 10px;gap:10px;overflow-x:auto;scrollbar-width:none}h1{display:none}#scenes{margin-left:auto}nav a,#scenes button{font-size:13px;padding:5px 11px;min-height:32px}footer{padding:4px 10px;font-size:12px}#note{display:none}#inputs{padding:4px 10px}#inputs input[type=range]{width:min(200px,36vw)}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style>
 </head>
@@ -37,6 +42,7 @@ footer{background:var(--bar);border-top:1px solid var(--edge);padding:6px 14px;c
   <nav id="nav" aria-label="Graphics"></nav>
   <div id="scenes" role="group" aria-label="Scene"></div>
 </header>
+<div id="inputs" aria-label="Live inputs"></div>
 <main id="stage"><div id="load">Loading…</div><div id="toast" role="status"></div></main>
 <footer>
   <span id="note">Interactive preview of EcoStruxure Building Operation graphics (TGML) built from 3D renders, played with test values. It is not EBO itself.</span>
@@ -53,6 +59,18 @@ const GRAPHICS = [
   { id: 'jf-01', file: 'JF-01', label: 'Jet fan' },
 ]
 const SCENE_LABEL = { run: 'Running', stop: 'Stopped', alarm: 'Alarm', reverse: 'Reverse' }
+const INPUTS = {
+  'tank-01': [{ name: 'Tank.Level', label: 'Water level', min: 0, max: 100, step: 1, unit: '%' }],
+  'fahu-01': [
+    { name: 'Supply_fan.Speed', label: 'Supply fan', min: 0, max: 100, step: 1, unit: '%', also: ['Supply_airflow.Speed'] },
+    { name: 'Cooling_coil.Valve', label: 'CHW valve', min: 0, max: 100, step: 1, unit: '%' },
+  ],
+  'fcu-01': [
+    { name: 'Blower.Speed', label: 'Blower', min: 0, max: 100, step: 1, unit: '%', also: ['Airflow.Speed'] },
+    { name: 'Valve.Position', label: 'CHW valve', min: 0, max: 100, step: 1, unit: '%' },
+  ],
+  'jf-01': [{ name: 'Fan.Speed', label: 'Fan speed', min: 0, max: 100, step: 1, unit: '%', also: ['Plume.Speed'] }],
+}
 const NS = 'http://www.w3.org/2000/svg'
 const TOUCH = matchMedia('(hover: none)')
 const $ = (i) => document.getElementById(i)
@@ -278,10 +296,51 @@ function tick(now) {
   }
   requestAnimationFrame(tick)
 }
-function setValue(name, v) { for (const s of S.subs) if (s.name === name) s.apply(v) }
+function setValue(name, v) {
+  if (!S) return
+  S.values[name] = v
+  for (const s of S.subs) if (s.name === name) s.apply(v)
+}
+function applyTankLevel(v) {
+  v = Math.max(0, Math.min(100, Number(v)))
+  setValue('Tank.Level', v)
+  setValue('Tank.Volume', Math.round(v * 0.3 * 10) / 10)
+  const low = v <= 15 ? 1 : 0, high = v >= 95 ? 1 : 0
+  setValue('Float_low.Low_Level', low)
+  setValue('Float_high.High_Level', high)
+  setValue('Tank.Level_Alarm', low || high ? 1 : 0)
+}
+function applyInput(spec, v) {
+  if (spec.name === 'Tank.Level') applyTankLevel(v)
+  else {
+    setValue(spec.name, v)
+    for (const n of spec.also || []) setValue(n, v)
+  }
+  const out = $('inputs').querySelector('[data-for="' + spec.name + '"]')
+  if (out) out.textContent = (spec.step < 1 ? Number(v).toFixed(1) : Math.round(v)) + ' ' + spec.unit
+}
+function drawInputs(g) {
+  const box = $('inputs'); box.innerHTML = ''
+  const specs = INPUTS[g.id] || []
+  box.classList.toggle('on', specs.length > 0)
+  for (const spec of specs) {
+    const lab = document.createElement('label')
+    lab.append(spec.label)
+    const inp = document.createElement('input')
+    inp.type = 'range'; inp.min = spec.min; inp.max = spec.max; inp.step = spec.step
+    inp.value = S.values[spec.name] ?? spec.min
+    inp.setAttribute('aria-label', spec.label)
+    const out = document.createElement('b'); out.dataset.for = spec.name
+    inp.oninput = () => applyInput(spec, +inp.value)
+    lab.append(inp, out); box.appendChild(lab)
+    applyInput(spec, +inp.value)
+  }
+}
 function scene(name) {
   for (const [k, v] of Object.entries(S.scenes[name] || {})) setValue(k, v)
+  if (S.graphic === 'tank-01' && S.values['Tank.Level'] != null) applyTankLevel(S.values['Tank.Level'])
   for (const b of $('scenes').children) b.setAttribute('aria-pressed', b.dataset.s === name)
+  if (S.graphic) drawInputs(GRAPHICS.find((g) => g.id === S.graphic))
 }
 
 // --- touch: the first tap on a unit does what hover does, the second tap opens it ---
@@ -301,12 +360,13 @@ function guard(e) { if (swallow) { e.stopPropagation(); e.preventDefault(); if (
 
 async function show(g) {
   const my = ++gen
+  setHint()
   document.title = g.label + ' · BMS 3D graphics preview'
   for (const a of $('nav').children) { if (a.hash === '#' + g.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current') }
   $('load').style.display = ''; $('load').textContent = 'Loading ' + g.label + '…'
   const [xml, scenes] = await Promise.all([fetch('g/' + g.file + '.tgml').then((r) => r.text()), fetch('g/' + g.file + '.scenes.json').then((r) => r.json()).catch(() => ({}))])
   if (my !== gen) return
-  S = { subs: [], sequences: [], animations: [], scenes, started: false }
+  S = { subs: [], sequences: [], animations: [], scenes, started: false, values: {}, graphic: g.id }
   armed = null
   const root = new DOMParser().parseFromString(xml, 'application/xml').documentElement
   const s = svg('svg', { viewBox: `0 0 ${root.getAttribute('Width')} ${root.getAttribute('Height')}`, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': g.label + ' graphic' })
@@ -324,6 +384,7 @@ async function show(g) {
     b.onclick = () => scene(n); box.appendChild(b)
   }
   scene(scenes.run ? 'run' : Object.keys(scenes)[0])
+  if (g.id === 'tank-01') $('hint').textContent = TOUCH.matches ? 'Drag Water level to raise or lower the water. Tap a unit to lift it, tap again to open it.' : 'Drag Water level to raise or lower the water.'
   // What is on screen first, with progress; the arrival animation starts once it is all here.
   const all = [...s.querySelectorAll('image')]
   const first = all.filter(shown)

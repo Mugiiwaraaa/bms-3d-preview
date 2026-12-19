@@ -12,3 +12,4 @@ The server also prints a Wi-Fi address such as http://192.168.x.x:18200/ that a 
 
 On a phone, turn the phone sideways. Tap a unit once to lift it, tap it again to open its graphic.
 Use Running, Stopped and Alarm (and Reverse on the jet fan) to change the test scene.
+On the water tank, drag Water level to raise or lower the water. Volume, the float switches and the level alarm follow that value.
